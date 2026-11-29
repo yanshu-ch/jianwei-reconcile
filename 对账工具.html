@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>对账小工具 · 离线版</title>
+<style>
+:root{--bg:#0f1420;--panel:#161c28;--line:#242c3a;--text:#e6ecf5;--muted:#8b97a8;--blue:#4f8cff;--ok:#2ecc71;--warn:#f5a623;--err:#ff6b6b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14.5px/1.65 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+header{padding:18px 28px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:14px}
+h1{font-size:17px;margin:0;font-weight:700;letter-spacing:.3px}
+.badge{font-size:12px;color:var(--muted);border:1px solid var(--line);padding:2px 8px;border-radius:20px}
+main{max-width:1080px;margin:0 auto;padding:22px 20px 60px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+.card h2{font-size:13.5px;margin:0 0 4px;color:var(--blue);font-weight:600;letter-spacing:.4px}
+.card p.hint{margin:0 0 12px;color:var(--muted);font-size:12.5px}
+input[type=file]{width:100%;padding:10px;border:1px dashed var(--line);border-radius:9px;background:#111723;color:var(--muted);font-size:12.5px}
+.files{margin-top:10px;font-size:12.5px;color:var(--muted);min-height:20px;word-break:break-all}
+.bar{display:flex;gap:12px;align-items:center;margin:18px 0 6px;flex-wrap:wrap}
+button{background:var(--blue);color:#fff;border:0;border-radius:9px;padding:10px 20px;font-size:14px;cursor:pointer;font-weight:600}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.ghost{background:transparent;border:1px solid var(--line);color:var(--text);font-weight:500}
+select,input[type=number]{background:#111723;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:13px}
+.sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:18px 0}
+.kv{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.kv b{display:block;font-size:20px;line-height:1.3}
+.kv span{color:var(--muted);font-size:12.5px}
+.kv.bad b{color:var(--err)}
+.kv.warn b{color:var(--warn)}
+.kv.ok b{color:var(--ok)}
+table{width:100%;border-collapse:collapse;font-size:12.8px;margin-top:8px}
+th,td{text-align:left;padding:7px 9px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--muted);font-weight:600;position:sticky;top:0;background:var(--panel)}
+.wrap{max-height:340px;overflow:auto;border:1px solid var(--line);border-radius:10px}
+.tabs{display:flex;gap:8px;margin:18px 0 0;flex-wrap:wrap}
+.tabs button{background:transparent;border:1px solid var(--line);color:var(--muted);padding:7px 14px;font-size:13px;font-weight:500}
+.tabs button.on{background:#1d2637;border-color:var(--blue);color:var(--text)}
+.foot{margin-top:26px;color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padding-top:14px;line-height:1.9}
+code{background:#111723;padding:1px 6px;border-radius:5px}
+</style>
+</head>
+<body>
+<header>
+  <h1>对账小工具</h1>
+  <span class="badge">离线单文件 · 数据不出这台电脑</span>
+</header>
+
+<main>
+  <div class="row">
+    <div class="card">
+      <h2>左边这方</h2>
+      <p class="hint">一般是会计台账，或微信/支付宝账单。可以多选（多个账户会合并）。</p>
+      <input type="file" id="fileA" multiple accept=".csv,.txt">
+      <div class="files" id="listA"></div>
+    </div>
+    <div class="card">
+      <h2>右边这方</h2>
+      <p class="hint">一般是银行流水。多个账户就多选，一起丢进来。</p>
+      <input type="file" id="fileB" multiple accept=".csv,.txt">
+      <div class="files" id="listB"></div>
+    </div>
+  </div>
+
+  <div class="bar">
+    <label style="color:var(--muted);font-size:13px">允许日期差</label>
+    <input type="number" id="days" value="1" min="0" max="30" style="width:80px">
+    <span style="color:var(--muted);font-size:13px">天</span>
+    <button id="run" disabled>开始对账</button>
+    <button class="ghost" id="dl" disabled>下载报告 CSV</button>
+    <span id="msg" style="color:var(--muted);font-size:13px"></span>
+  </div>
+
+  <div class="sum" id="sum"></div>
+
+  <div class="tabs" id="tabs" style="display:none">
+    <button data-t="pairs" class="on">匹配成功</button>
+    <button data-t="susp">疑似待核实</button>
+    <button data-t="aonly">左边单边</button>
+    <button data-t="bonly">右边单边</button>
+  </div>
+  <div class="wrap" id="view" style="display:none"></div>
+
+  <div class="foot">
+    怎么用：把两个 CSV 分别丢进左右两边 → 点「开始对账」→ 看下面的表 → 需要留档就点「下载报告 CSV」。<br>
+    文件从哪来：微信 → 钱包 → 账单 → 常见问题 → 下载账单 → 用于个人对账（邮箱收 CSV）；银行网银导出时选「CSV」或导出 Excel 后「另存为 CSV」。<br>
+    全部计算都在这个页面里完成，<b>不上传、不联网</b>。关掉页面数据就没了，记得先下载报告。
+  </div>
+</main>
+
+<script>
+// ============ 工具函数 ============
+const norm = s => String(s == null ? '' : s).replace(/[\s\u3000]+/g, '');
+function toFloat(x){
+  if (x == null || x === '') return 0;
+  let s = String(x).replace(/[¥￥,\s]/g, '').replace(/元/g, '');
+  if (s === '' || s === '-' || s === '--') return 0;
+  const neg = /^\(.*\)$/.test(s);
+  s = s.replace(/[()]/g, '');
+  let v = parseFloat(s);
+  if (isNaN(v)) return 0;
+  return neg ? -Math.abs(v) : v;
+}
+function toDate(x){
+  if (!x) return null;
+  let s = String(x).trim().replace('T',' ').replace(/\.\d+$/,'');
+  let m = s.match(/(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})/);
+  if (!m) return null;
+  const d = new Date(+m[1], +m[2]-1, +m[3]);
+  return isNaN(d) ? null : d;
+}
+const dstr = d => d ? d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0') : '';
+const dayDiff = (a,b) => Math.abs(Math.round((a-b)/86400000));
+
+// ============ CSV 解析（支持引号/换行/GBK） ============
+function parseCSV(text){
+  const rows=[]; let row=[], cell='', q=false;
+  for (let i=0;i<text.length;i++){
+    const c=text[i];
+    if (q){
+      if (c==='"'){ if (text[i+1]==='"'){cell+='"';i++;} else q=false; }
+      else cell+=c;
+    } else {
+      if (c==='"') q=true;
+      else if (c===','){ row.push(cell); cell=''; }
+      else if (c==='\n'){ row.push(cell); rows.push(row); row=[]; cell=''; }
+      else if (c==='\r'){ }
+      else cell+=c;
+    }
+  }
+  if (cell!=='' || row.length){ row.push(cell); rows.push(row); }
+  return rows;
+}
+
+async function readFileText(file){
+  const buf = await file.arrayBuffer();
+  // 先试 UTF-8（严格），失败再按 GB18030
+  try { return new TextDecoder('utf-8',{fatal:true}).decode(buf); }
+  catch(e){ try { return new TextDecoder('gb18030').decode(buf); } catch(e2){ return new TextDecoder('utf-8').decode(buf); } }
+}
+
+// ============ 列名识别 ============
+const T = {
+  a_time:['交易时间','时间','支付时间','交易日期','日期','记账日期','入账日期','发生日期'],
+  a_amt:['金额(元)','金额（元）','收入金额','收入','贷方发生额','贷方金额','交易金额','金额','发生额'],
+  a_out:['支出金额','支出','借方发生额','借方金额'],
+  a_dir:['收/支','收支'],
+  a_party:['交易对方','对方户名','对方账户名称','对方名称','摘要','用途','对方账号'],
+  a_ref:['交易单号','商户单号','交易流水号','流水号','凭证号','备注']
+};
+function pick(header, names){
+  const hs = header.map(norm);
+  for (const w of names){ const wi=norm(w); const i=hs.findIndex(h=>h===wi); if(i>=0) return i; }
+  for (const w of names){ const wi=norm(w); const i=hs.findIndex(h=>h.includes(wi)); if(i>=0) return i; }
+  return -1;
+}
+
+function toItems(rows){
+  // 找表头行：前 30 行里同时含「时间/日期」和「金额/收入/支出」
+  let h=-1;
+  for (let i=0;i<Math.min(rows.length,30);i++){
+    const j = rows[i].map(norm).join('');
+    if ((j.includes('时间')||j.includes('日期')) && (j.includes('金额')||j.includes('收入')||j.includes('支出')||j.includes('发生额'))){ h=i; break; }
+  }
+  if (h<0) h=0;
+  const header = rows[h].map(s=>String(s).trim());
+  const iT=pick(header,T.a_time), iA=pick(header,T.a_amt), iO=pick(header,T.a_out),
+        iD=pick(header,T.a_dir), iP=pick(header,T.a_party), iR=pick(header,T.a_ref);
+  if (iT<0 || (iA<0 && iO<0)) throw new Error('没认出「日期/金额」列，表头是：'+header.slice(0,10).join(' | '));
+  const items=[];
+  for (let i=h+1;i<rows.length;i++){
+    const r=rows[i]; if(!r||!r.length) continue;
+    const d=toDate(r[iT]); if(!d) continue;
+    let amt, dir;
+    if (iO>=0 && toFloat(r[iO])>0){ amt=toFloat(r[iO]); dir='支'; }
+    else if (iA>=0){ const v=toFloat(r[iA]); amt=Math.abs(v); dir= v<0 ? '支' : (iD>=0 ? String(r[iD]||'').trim() : '收'); }
+    else continue;
+    if (iD>=0){
+      const dv=String(r[iD]||'').trim();
+      if (dv.includes('支出')||dv==='支') dir='支';
+      else if (dv.includes('收入')||dv==='收') dir='收';
+    }
+    if (!amt) continue;
+    items.push({ date:d, amt:Math.round(amt*100)/100, dir,
+                 party: iP>=0 ? String(r[iP]||'').trim() : '',
+                 ref:   iR>=0 ? String(r[iR]||'').trim() : '' });
+  }
+  return items;
+}
+
+// ============ 匹配 ============
+function sim(a,b){
+  a=norm(a); b=norm(b);
+  if(!a||!b) return 0;
+  if (a.includes(b)||b.includes(a)) return 0.9;
+  // 简易相似度：共同字符占比
+  const set=new Set(a); let hit=0;
+  for(const ch of b) if(set.has(ch)) hit++;
+  return hit/Math.max(a.length,b.length);
+}
+
+function reconcile(A,B,days){
+  const used=new Set(), pairs=[], left=[];
+  const take=(i,j,tag)=>used.add(j)&&pairs.push({tag,A:A[i],B:B[j],sim:sim(A[i].party,B[j].party)});
+  for (let i=0;i<A.length;i++){
+    let matched=false;
+    for (let j=0;j<B.length;j++){
+      if (used.has(j)||B[j].dir!==A[i].dir) continue;
+      if (Math.abs(A[i].amt-B[j].amt)<=0.01 && dstr(A[i].date)===dstr(B[j].date)){ take(i,j,'金额+同日'); matched=true; break; }
+    }
+    if(!matched) left.push(i);
+  }
+  const still=[];
+  for (const i of left){
+    let best=-1, bg=null;
+    for (let j=0;j<B.length;j++){
+      if (used.has(j)||B[j].dir!==A[i].dir) continue;
+      if (Math.abs(A[i].amt-B[j].amt)<=0.01){
+        const g=dayDiff(A[i].date,B[j].date);
+        if (g<=days && (bg===null||g<bg)){ best=j; bg=g; }
+      }
+    }
+    if (best>=0) take(i,best,'金额+'+bg+'天内'); else still.push(i);
+  }
+  const aOnly = still.map(i=>A[i]);
+  const bOnly = B.filter((_,j)=>!used.has(j));
+  return {pairs,aOnly,bOnly};
+}
+
+function suspicious(aOnly,bOnly){
+  const out=[], used=new Set();
+  for (const a of aOnly){
+    for (let k=0;k<bOnly.length;k++){
+      if (used.has(k)||bOnly[k].dir!==a.dir) continue;
+      const b=bOnly[k];
+      const gd=dayDiff(a.date,b.date), ga=Math.abs(a.amt-b.amt);
+      if (gd<=3 && (ga<=1 || sim(a.party,b.party)>0.6)){
+        used.add(k);
+        out.push({A:a,B:b,gd,ga,hint: ga>0.01?'金额不同':'对方名不同'});
+        break;
+      }
+    }
+  }
+  return out;
+}
+
+// ============ 状态与渲染 ============
+let DATA={A:[],B:[]}, RES=null;
+const $=id=>document.getElementById(id);
+const filesA=[], filesB=[];
+
+async function loadInto(fileList, bucket, listEl, label){
+  bucket.length=0;
+  for (const f of fileList){
+    try {
+      const text = await readFileText(f);
+      const items = toItems(parseCSV(text));
+      bucket.push({name:f.name, items});
+      listEl.innerHTML += (listEl.innerHTML?'<br>':'') + `✓ ${f.name} <span style="color:var(--ok)">${items.length} 笔</span>`;
+      if (!items.length) listEl.innerHTML += ' <span style="color:var(--warn)">（读到 0 笔，检查是不是这个文件）</span>';
+    } catch(e){
+      listEl.innerHTML += (listEl.innerHTML?'<br>':'') + `✗ ${f.name} <span style="color:var(--err)">${e.message}</span>`;
+    }
+  }
+  $('run').disabled = !(filesA.length && filesB.length);
+}
+
+$('fileA').addEventListener('change', async e=>{
+  $('listA').innerHTML=''; await loadInto(e.target.files, filesA, $('listA'), 'A');
+});
+$('fileB').addEventListener('change', async e=>{
+  $('listB').innerHTML=''; await loadInto(e.target.files, filesB, $('listB'), 'B');
+});
+
+function allItems(bucket){ return bucket.flatMap(f=>f.items); }
+
+$('run').addEventListener('click', ()=>{
+  try{
+    const A = allItems(filesA), B = allItems(filesB);
+    const days = parseInt($('days').value||'1',10);
+    const {pairs,aOnly,bOnly} = reconcile(A,B,days);
+    const susp = suspicious(aOnly,bOnly);
+    RES = {pairs,aOnly,bOnly,susp,A,B,days};
+    renderSummary(); renderTab('pairs');
+    $('tabs').style.display=''; $('view').style.display='';
+    $('dl').disabled=false;
+    $('msg').textContent = '完成：' + pairs.length + ' 笔配上';
+  }catch(e){ $('msg').textContent='出错：'+e.message; }
+});
+
+function renderSummary(){
+  const {pairs,aOnly,bOnly,susp,A,B}=RES;
+  const sumA=aOnly.reduce((s,x)=>s+x.amt,0), sumB=bOnly.reduce((s,x)=>s+x.amt,0);
+  const cards=[
+    ['',A.length,'左边笔数'],['',B.length,'右边笔数'],
+    ['ok',pairs.length,'匹配成功'],
+    [aOnly.length?'bad':'',aOnly.length,'左边单边'],
+    ['warn',sumA.toFixed(2),'左边单边金额'],
+    [bOnly.length?'bad':'',bOnly.length,'右边单边'],
+    ['warn',sumB.toFixed(2),'右边单边金额'],
+    [susp.length?'warn':'',''+susp.length,'疑似待核实']
+  ];
+  $('sum').innerHTML = cards.map(([cls,v,k])=>`<div class="kv ${cls}"><b>${v}</b><span>${k}</span></div>`).join('');
+}
+
+const TABDEF = {
+  pairs:{title:'匹配成功', cols:['匹配方式','日期','金额','A方对方','B方对方','对方相似'],
+         get:()=>RES.pairs.map(p=>[p.tag,dstr(p.A.date),p.A.amt,p.A.party,p.B.party,p.sim.toFixed(2)])},
+  susp:{title:'疑似待核实', cols:['提示','日期差(天)','金额差','A日期','A金额','A对方','B日期','B金额','B对方'],
+        get:()=>RES.susp.map(s=>[s.hint,s.gd,s.ga.toFixed(2),dstr(s.A.date),s.A.amt,s.A.party,dstr(s.B.date),s.B.amt,s.B.party])},
+  aonly:{title:'左边单边', cols:['日期','金额','方向','对方','单号'],
+         get:()=>RES.aOnly.map(x=>[dstr(x.date),x.amt,x.dir,x.party,x.ref])},
+  bonly:{title:'右边单边', cols:['日期','金额','方向','对方','凭证'],
+         get:()=>RES.bOnly.map(x=>[dstr(x.date),x.amt,x.dir,x.party,x.ref])}
+};
+
+function renderTab(key){
+  [...$('tabs').children].forEach(b=>b.classList.toggle('on', b.dataset.t===key));
+  const d=TABDEF[key], rows=d.get();
+  let html = '<table><thead><tr>' + d.cols.map(c=>`<th>${c}</th>`).join('') + '</tr></thead><tbody>';
+  if (!rows.length) html += `<tr><td colspan="${d.cols.length}" style="color:var(--muted)">（没有）</td></tr>`;
+  for (const r of rows) html += '<tr>' + r.map(c=>`<td>${c==null?'':c}</td>`).join('') + '</tr>';
+  html += '</tbody></table>';
+  $('view').innerHTML = html;
+}
+$('tabs').addEventListener('click', e=>{ if(e.target.dataset.t) renderTab(e.target.dataset.t); });
+
+// ============ 导出 ============
+function csvCell(v){ const s=String(v==null?'':v); return /[",\n]/.test(s) ? '"'+s.replace(/"/g,'""')+'"' : s; }
+function toCSV(rows){ return '\ufeff' + rows.map(r=>r.map(csvCell).join(',')).join('\r\n'); }
+
+$('dl').addEventListener('click', ()=>{
+  const {pairs,aOnly,bOnly,susp,A,B}=RES;
+  const out=[];
+  out.push(['对账报告', new Date().toLocaleString('zh-CN')]);
+  out.push([]);
+  out.push(['汇总']);
+  out.push(['项目','值']);
+  out.push(['左边笔数',A.length],['右边笔数',B.length],['匹配成功',pairs.length],
+           ['左边单边笔数',aOnly.length],['左边单边金额',aOnly.reduce((s,x)=>s+x.amt,0).toFixed(2)],
+           ['右边单边笔数',bOnly.length],['右边单边金额',bOnly.reduce((s,x)=>s+x.amt,0).toFixed(2)],
+           ['疑似待核实',susp.length],['允许日期差(天)',RES.days]);
+  out.push([]);
+  const sec=(title,cols,rows)=>{ out.push([title]); out.push(cols); rows.forEach(r=>out.push(r)); out.push([]); };
+  sec('匹配成功',['匹配方式','日期','金额','A方对方','B方对方','对方相似'],
+      pairs.map(p=>[p.tag,dstr(p.A.date),p.A.amt,p.A.party,p.B.party,p.sim.toFixed(2)]));
+  sec('疑似待核实',['提示','日期差','金额差','A日期','A金额','A对方','B日期','B金额','B对方'],
+      susp.map(s=>[s.hint,s.gd,s.ga.toFixed(2),dstr(s.A.date),s.A.amt,s.A.party,dstr(s.B.date),s.B.amt,s.B.party]));
+  sec('左边单边',['日期','金额','方向','对方','单号'], aOnly.map(x=>[dstr(x.date),x.amt,x.dir,x.party,x.ref]));
+  sec('右边单边',['日期','金额','方向','对方','凭证'], bOnly.map(x=>[dstr(x.date),x.amt,x.dir,x.party,x.ref]));
+
+  const blob=new Blob([toCSV(out)],{type:'text/csv;charset=utf-8'});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download='对账报告_'+new Date().toISOString().slice(0,10)+'.csv';
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),3000);
+});
+</script>
+</body>
+</html>
